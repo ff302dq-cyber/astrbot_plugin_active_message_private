@@ -4,6 +4,7 @@ import re
 import time
 
 RESET_WORDS = {"默认", "恢复默认", "取消", "default"}
+PER_CALL_TAG = "[按次]"
 _CACHE_SECONDS = 300
 _cache = {}
 
@@ -15,11 +16,6 @@ class ModelListError(Exception):
 def _clean(names):
     """去空行、去重，保持原来的顺序"""
     return list(dict.fromkeys(n for n in (str(x).strip() for x in names or []) if n))
-
-
-def _bare(name):
-    """去掉开头的 [按次] 这类标签，方便和账本里的名字对上"""
-    return re.sub(r"^(?:\s*[\[【][^\]】]*[\]】])+\s*", "", name).strip().lower()
 
 
 def parse_price_list(text):
@@ -61,11 +57,11 @@ async def _provider_models(provider):
 
 
 def _real_name(name, real):
-    """清单里的名字对应提供商的哪个模型：先找一模一样的，再忽略标签找，优先 [按次]"""
-    if name in real:
-        return name
-    same = [m for m in real if _bare(m) == _bare(name)]
-    return next((m for m in same if "按次" in m), same[0] if same else None)
+    """清单里的名字对应提供商的哪个模型，必须一字不差。
+    没带标签的名字只认 [按次] 那个；提供商完全没有 [按次] 模型时才按原名找"""
+    if not name.startswith("[") and any(m.startswith(PER_CALL_TAG) for m in real):
+        name = PER_CALL_TAG + name
+    return name if name in real else None
 
 
 async def list_models(provider, allowed=""):
