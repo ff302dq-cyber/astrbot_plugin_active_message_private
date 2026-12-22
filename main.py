@@ -243,14 +243,14 @@ class InitiativeMessagePlugin(Star):
         tip = {"高": "等待时间减半，会更常来找你", "中": "恢复默认频率", "低": "等待时间翻倍，会少打扰你一些"}[level]
         yield _sys_reply(event, f"【系统提示】主动消息频率已调成“{level}”：{tip}。下次你发消息后生效。")
 
-    @filter.command("主动消息模型")
+    @filter.command("amodel", alias={"Amodel", "AMODEL", "aModel", "AModel"})
     async def user_set_active_model(self, event: AstrMessageEvent):
-        """自己换主动消息用的模型：主动消息模型 序号或名字，写“默认”恢复"""
+        """自己换主动消息用的模型：amodel 序号或名字，写 default 恢复"""
         uid = str(event.get_sender_id() or "")
         if not uid:
             return
-        text = command_arg(event.message_str, "主动消息模型")
-        if text in RESET_WORDS:
+        text = command_arg(event.message_str, "amodel")
+        if text.lower() in RESET_WORDS:
             self.core.set_user_model(uid)
             yield _sys_reply(event, "【系统提示】主动消息的模型已恢复默认，下次主动消息开始生效。")
             return
@@ -265,9 +265,9 @@ class InitiativeMessagePlugin(Star):
             current = self.core.user_model(uid)
             intro = (
                 f"【系统提示】你的主动消息模型：{current or '默认'}\n\n"
-                "主动消息模型 序号或名字：换成清单里的模型，只影响私聊里发给你的主动消息和回复追发\n"
-                "主动消息模型 默认：恢复默认模型\n"
-                "群里发指令记得在前面加唤醒词。平时聊天的模型是另一个设置，发送“切换模型”可以改。"
+                "amodel 序号或名字：换成清单里的模型，只影响私聊里发给你的主动消息和回复追发\n"
+                "amodel default：恢复默认模型\n"
+                "群里发指令记得在前面加唤醒词。平时聊天的模型是另一个设置，发送 cmodel 可以改。"
             )
             yield _sys_reply(event, intro, *model_pages(models, current))
             return

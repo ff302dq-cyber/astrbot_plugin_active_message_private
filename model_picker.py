@@ -69,11 +69,7 @@ def miss_text(text, found, models):
     return f"【系统提示】有 {len(found)} 个模型都带“{text}”，发序号选一个吧：\n" + "\n".join(lines)
 
 
-def command_arg(message, *names):
-    """取指令后面的全部内容，模型名里有空格也不会丢"""
-    text = (message or "").strip()
-    for name in names:
-        i = text.find(name)
-        if i >= 0:
-            return " ".join(text[i + len(name):].split())
-    return ""
+def command_arg(message, name):
+    """取指令后面的全部内容，不分大小写，模型名里有空格也不会丢"""
+    parts = re.split(re.escape(name), message or "", maxsplit=1, flags=re.IGNORECASE)
+    return " ".join(parts[1].split()) if len(parts) == 2 else ""

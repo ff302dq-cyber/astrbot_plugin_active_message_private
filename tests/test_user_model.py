@@ -80,7 +80,7 @@ def test_pick_model():
     assert pick_model("gemini", models) == (None, ["gemini-pro", "gemini-flash"])
     assert pick_model("0", models) == (None, [])
     assert pick_model("4", models) == (None, [])
-    assert command_arg("/主动消息模型  [按次] a", "主动消息模型") == "[按次] a"
+    assert command_arg("/Amodel  [按次] a", "amodel") == "[按次] a"
 
 
 def test_list_models_prefers_allowed_and_reports_failure():
