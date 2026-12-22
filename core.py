@@ -161,9 +161,9 @@ async def _ledger_billed_chat(provider, qq, kind, group_id="", **kwargs):
     lc = getattr(m, "client", None) if m else None
     cid = None
     if lc and qq:
-        model = ""
+        model = str(kwargs.get("model") or "")  # 换过模型的按换的那个计费
         try:
-            model = str(provider.provider_config.get("id") or provider.get_model())
+            model = model or str(provider.provider_config.get("id") or provider.get_model())
         except Exception:
             pass
         ok, cid, _ = await lc.charge(qq=str(qq), kind=kind, model=model, group_id=str(group_id or ""))
@@ -283,7 +283,38 @@ class ActiveMessageCore:
         enabled = bool(dc.get("enable_decision_making", True))
         followup = (not prefs["followup_off"]) if "followup_off" in prefs else self._followup_default_on()
         return {"idle_on": not prefs.get("off", False), "freq": prefs.get("freq", "中"),
-                "followup_on": enabled and followup, "followup_enabled": enabled}
+                "followup_on": enabled and followup, "followup_enabled": enabled,
+                "model": self.user_model(qq)}
+
+    # ========== 每个人自己的主动消息模型（后台规则和对话框指令共用一份）==========
+    def proactive_provider(self):
+        """主动消息和追发决策用的提供商"""
+        return (self.context.get_provider_by_id(self.config.get("decision_provider_id"))
+                or self.context.get_using_provider())
+
+    def user_model(self, qq) -> str:
+        """这个人专属的主动消息模型，没有则返回空"""
+        for line in str(self.config.get("proactive_model_rules", "") or "").splitlines():
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2 and parts[0] == str(qq):
+                return parts[1].strip()
+        return ""
+
+    def set_user_model(self, qq, model: str = "") -> None:
+        """改这个人的主动消息模型并写回后台配置，model 为空表示恢复默认"""
+        old = str(self.config.get("proactive_model_rules", "") or "").splitlines()
+        lines = [line for line in old if line.split(None, 1)[:1] != [str(qq)]]
+        if model:
+            lines.append(f"{qq} {model}")
+        self.config["proactive_model_rules"] = "\n".join(lines)
+        self.config.save_config()
+
+    def _model_kwargs(self, session_key: str) -> dict:
+        """私聊里换过模型的人带上 model 参数，群聊始终用默认"""
+        if self._is_group_chat(session_key):
+            return {}
+        model = self.user_model(str(session_key).split(":")[-1])
+        return {"model": model} if model else {}
 
     def _user_pref(self, session_key: str) -> dict:
         if self._is_group_chat(session_key):
@@ -1007,8 +1038,8 @@ class ActiveMessageCore:
         idle_message_prompt = render_prompt(template, prompt_values)
 
         # --- 调用LLM生成 ---
-        decision_provider_id = self.config.get("decision_provider_id")
-        provider = self.context.get_provider_by_id(decision_provider_id) or self.context.get_using_provider()
+        provider = self.proactive_provider()
+        model_kwargs = self._model_kwargs(session_key)
         
         max_retries = 2
         message_to_send = ""
@@ -1023,7 +1054,8 @@ class ActiveMessageCore:
                 "proactive",
                 prompt="（系统指令：请根据System Prompt中的角色和情景，生成一句自然的消息。）",
                 system_prompt=current_prompt,
-                contexts=[]
+                contexts=[],
+                **model_kwargs,
             )
             message_to_send = response.completion_text.strip() if response else ""
             
@@ -1265,10 +1297,11 @@ class ActiveMessageCore:
 [最终指令]: 生成决策JSON:
 """
             
-            provider = self.context.get_provider_by_id(self.config.get("decision_provider_id")) or self.context.get_using_provider()
+            provider = self.proactive_provider()
             response = await _ledger_billed_chat(  # ledger patch
                 provider, event.get_sender_id(), "decision", event.get_group_id() or "",
-                prompt="请进行决策。", system_prompt=decision_prompt, contexts=[])
+                prompt="请进行决策。", system_prompt=decision_prompt, contexts=[],
+                **self._model_kwargs(session_key))
             raw_response_text = response.completion_text if response else ""
             json_match = re.search(r'\{.*\}', raw_response_text, re.DOTALL)
             if not json_match:

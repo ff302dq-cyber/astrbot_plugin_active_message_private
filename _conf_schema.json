@@ -6,6 +6,18 @@
         "default": "",
         "_special": "select_provider"
     },
+    "proactive_model_rules": {
+        "type": "text",
+        "description": "专属主动消息模型",
+        "hint": "用户在对话框发“主动消息模型”改的也会写进这里，两边都能改。一行一条：QQ号 模型名。例如：12345678 [按次]gemini-4-argon 。模型要属于上面选的决策模型服务商（留空则是默认提供商）。只影响这个人私聊里的主动消息和回复追发，删掉这一行就恢复默认。",
+        "default": ""
+    },
+    "selectable_models": {
+        "type": "text",
+        "description": "用户可以自己切换的主动消息模型",
+        "hint": "一行一个模型名，对话框里的序号按这里的顺序排。留空则可选决策模型服务商的全部模型。只限制对话框切换，后台规则不受限制。",
+        "default": ""
+    },
     "decision_making_config": {
         "description": "活着的Ta 功能开关",
         "type": "object",

@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import asyncio
+import types
+
+import pytest
+
+from astrbot_plugin_activemessage import core as core_module
+from astrbot_plugin_activemessage.core import ActiveMessageCore
+from astrbot_plugin_activemessage.model_picker import (
+    ModelListError,
+    command_arg,
+    list_models,
+    pick_model,
+)
+
+
+class _Config(dict):
+    saved = 0
+
+    def save_config(self):
+        self.saved += 1
+
+
+def _core(rules=""):
+    core = ActiveMessageCore.__new__(ActiveMessageCore)
+    core.config = _Config(proactive_model_rules=rules)
+    return core
+
+
+def test_set_and_reset_only_touch_own_line():
+    core = _core("111 a\n222 [按次] b")
+    core.set_user_model("111", "c d")
+    assert core.user_model("111") == "c d"
+    assert core.user_model(222) == "[按次] b"
+    core.set_user_model("111")
+    assert core.config["proactive_model_rules"] == "222 [按次] b"
+    assert core.config.saved == 2
+
+
+def test_model_only_applies_to_private_chat():
+    core = _core("111 a")
+    assert core._model_kwargs("qq:FriendMessage:111") == {"model": "a"}
+    assert core._model_kwargs("qq:FriendMessage:222") == {}
+    assert core._model_kwargs("qq:GroupMessage:111") == {}
+
+
+def test_billing_uses_overridden_model(monkeypatch):
+    charged, called = [], []
+
+    class Client:
+        async def charge(self, **kwargs):
+            charged.append(kwargs["model"])
+            return True, None, {}
+
+    class Provider:
+        provider_config = {"id": "default-id"}
+
+        async def text_chat(self, **kwargs):
+            called.append(kwargs.get("model"))
+
+    monkeypatch.setitem(
+        core_module._ledger_sys.modules,
+        "astrbot_ledger",
+        types.SimpleNamespace(client=Client()),
+    )
+    for extra in ({"model": "a"}, {}):
+        asyncio.run(
+            core_module._ledger_billed_chat(Provider(), "1", "proactive", prompt="x", **extra)
+        )
+    assert charged == ["a", "default-id"]
+    assert called == ["a", None]
+
+
+def test_pick_model():
+    models = ["GPT-5", "gemini-pro", "gemini-flash"]
+    assert pick_model("2", models)[0] == "gemini-pro"
+    assert pick_model("gpt-5", models)[0] == "GPT-5"
+    assert pick_model("flash", models)[0] == "gemini-flash"
+    assert pick_model("gemini", models) == (None, ["gemini-pro", "gemini-flash"])
+    assert pick_model("0", models) == (None, [])
+    assert pick_model("4", models) == (None, [])
+    assert command_arg("/主动消息模型  [按次] a", "主动消息模型") == "[按次] a"
+
+
+def test_list_models_prefers_allowed_and_reports_failure():
+    class Broken:
+        async def get_models(self):
+            raise RuntimeError("offline")
+
+    assert asyncio.run(list_models(Broken(), "b\n\na\nb")) == ["b", "a"]
+    with pytest.raises(ModelListError):
+        asyncio.run(list_models(Broken()))

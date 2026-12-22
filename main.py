@@ -9,6 +9,15 @@ from astrbot.api.star import Context, Star, StarTools
 
 from .compat import PLUGIN_ID, load_compatible_state, migrate_plugin_config
 from .core import ActiveMessageCore
+from .model_picker import (
+    RESET_WORDS,
+    ModelListError,
+    command_arg,
+    list_models,
+    miss_text,
+    model_pages,
+    pick_model,
+)
 
 
 _PROCESS_REGISTRY_NAME = "_astrbot_activemessage_process_registry_v1"
@@ -46,12 +55,12 @@ def _release_process_core(core: ActiveMessageCore) -> None:
 
 
 
-def _sys_reply(event, text):
+def _sys_reply(event, *texts):
     """系统类回复用话费小账本的折叠转发发出，和角色说话区分开"""
     import sys as _s
     m = _s.modules.get("astrbot_ledger")
     fr = getattr(m, "forward_result", None) if m else None
-    return fr(event, text) if fr else event.plain_result(text)
+    return fr(event, *texts) if fr else event.plain_result("\n\n".join(texts))
 
 
 class InitiativeMessagePlugin(Star):
@@ -233,6 +242,42 @@ class InitiativeMessagePlugin(Star):
         self.core.save_user_prefs()
         tip = {"高": "等待时间减半，会更常来找你", "中": "恢复默认频率", "低": "等待时间翻倍，会少打扰你一些"}[level]
         yield _sys_reply(event, f"【系统提示】主动消息频率已调成“{level}”：{tip}。下次你发消息后生效。")
+
+    @filter.command("主动消息模型")
+    async def user_set_active_model(self, event: AstrMessageEvent):
+        """自己换主动消息用的模型：主动消息模型 序号或名字，写“默认”恢复"""
+        uid = str(event.get_sender_id() or "")
+        if not uid:
+            return
+        text = command_arg(event.message_str, "主动消息模型")
+        if text in RESET_WORDS:
+            self.core.set_user_model(uid)
+            yield _sys_reply(event, "【系统提示】主动消息的模型已恢复默认，下次主动消息开始生效。")
+            return
+        try:
+            provider = self.core.proactive_provider()
+            models = await list_models(provider, self.config.get("selectable_models", ""))
+        except ModelListError as e:
+            logger.warning(f"主动消息插件：获取模型清单失败: {e}")
+            yield _sys_reply(event, "【系统提示】模型清单暂时拿不到，过一会儿再试试。")
+            return
+        if not text:
+            current = self.core.user_model(uid)
+            intro = (
+                f"【系统提示】你的主动消息模型：{current or '默认'}\n\n"
+                "主动消息模型 序号或名字：换成清单里的模型，只影响私聊里发给你的主动消息和回复追发\n"
+                "主动消息模型 默认：恢复默认模型\n"
+                "群里发指令记得在前面加唤醒词。平时聊天的模型是另一个设置，发送“切换模型”可以改。"
+            )
+            yield _sys_reply(event, intro, *model_pages(models, current))
+            return
+        model, found = pick_model(text, models)
+        if not model:
+            yield _sys_reply(event, miss_text(text, found, models))
+            return
+        self.core.set_user_model(uid, model)
+        logger.info(f"主动消息插件：{uid} 把主动消息模型改为 {model}")
+        yield _sys_reply(event, f"【系统提示】主动消息的模型已换成 {model}，下次主动消息开始生效，回复追发也用它，按这个模型的单价扣费。")
 
     @filter.command("主动消息")
     async def test_initiative_message(self, event: AstrMessageEvent):
