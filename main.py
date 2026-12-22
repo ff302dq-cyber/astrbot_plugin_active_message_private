@@ -1,6 +1,7 @@
 import asyncio
 import builtins
 import json
+import sys
 from pathlib import Path
 
 from astrbot.api import AstrBotConfig, logger
@@ -13,10 +14,12 @@ from .model_picker import (
     RESET_WORDS,
     ModelListError,
     command_arg,
+    cost_text,
     list_models,
     miss_text,
     model_pages,
     pick_model,
+    with_price,
 )
 
 
@@ -243,6 +246,14 @@ class InitiativeMessagePlugin(Star):
         tip = {"高": "等待时间减半，会更常来找你", "中": "恢复默认频率", "低": "等待时间翻倍，会少打扰你一些"}[level]
         yield _sys_reply(event, f"【系统提示】主动消息频率已调成“{level}”：{tip}。下次你发消息后生效。")
 
+    def _selectable_models(self) -> str:
+        """自己的清单留空时，沿用话费小账本里填的那份"""
+        own = str(self.config.get("selectable_models", "") or "")
+        if own.strip():
+            return own
+        getter = getattr(sys.modules.get("astrbot_ledger"), "selectable_models", None)
+        return str(getter() or "") if getter else ""
+
     @filter.command("amodel", alias={"Amodel", "AMODEL", "aModel", "AModel"})
     async def user_set_active_model(self, event: AstrMessageEvent):
         """自己换主动消息用的模型：amodel 序号或名字，写 default 恢复"""
@@ -256,28 +267,31 @@ class InitiativeMessagePlugin(Star):
             return
         try:
             provider = self.core.proactive_provider()
-            models = await list_models(provider, self.config.get("selectable_models", ""))
+            models, prices, missing = await list_models(provider, self._selectable_models())
         except ModelListError as e:
             logger.warning(f"主动消息插件：获取模型清单失败: {e}")
             yield _sys_reply(event, "【系统提示】模型清单暂时拿不到，过一会儿再试试。")
             return
+        if missing:
+            logger.warning(f"主动消息插件：可选模型清单里有提供商没有的模型，已隐藏: {missing}")
         if not text:
-            current = self.core.user_model(uid)
+            special = self.core.user_model(uid)
+            current = special or str(provider.get_model() or "")
             intro = (
-                f"【系统提示】你的主动消息模型：{current or '默认'}\n\n"
+                f"【系统提示】你的主动消息模型：{with_price(current, prices) or '未知'}{'' if special else '（默认）'}\n\n"
                 "amodel 序号或名字：换成清单里的模型，只影响私聊里发给你的主动消息和回复追发\n"
                 "amodel default：恢复默认模型\n"
                 "群里发指令记得在前面加唤醒词。平时聊天的模型是另一个设置，发送 cmodel 可以改。"
             )
-            yield _sys_reply(event, intro, *model_pages(models, current))
+            yield _sys_reply(event, intro, *model_pages(models, prices, current))
             return
         model, found = pick_model(text, models)
         if not model:
-            yield _sys_reply(event, miss_text(text, found, models))
+            yield _sys_reply(event, miss_text(text, found, models, prices))
             return
         self.core.set_user_model(uid, model)
         logger.info(f"主动消息插件：{uid} 把主动消息模型改为 {model}")
-        yield _sys_reply(event, f"【系统提示】主动消息的模型已换成 {model}，下次主动消息开始生效，回复追发也用它，按这个模型的单价扣费。")
+        yield _sys_reply(event, f"【系统提示】主动消息的模型已换成 {model}，下次主动消息开始生效，回复追发也用它，{cost_text(model, prices)}。")
 
     @filter.command("主动消息")
     async def test_initiative_message(self, event: AstrMessageEvent):

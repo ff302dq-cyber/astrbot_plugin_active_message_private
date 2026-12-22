@@ -11,6 +11,7 @@ from astrbot_plugin_activemessage.model_picker import (
     ModelListError,
     command_arg,
     list_models,
+    parse_price_list,
     pick_model,
 )
 
@@ -83,11 +84,49 @@ def test_pick_model():
     assert command_arg("/Amodel  [按次] a", "amodel") == "[按次] a"
 
 
-def test_list_models_prefers_allowed_and_reports_failure():
-    class Broken:
-        async def get_models(self):
-            raise RuntimeError("offline")
+def test_parse_price_list_formats():
+    text = """{
+    gemini-4-argon-x": 0.25,
+      "gemini-4-carbon": 0.35,
+    [按次]gemini-4-neon 0.15
+    neon-b：￥0.2/次
+    llama:7
+    gemini-3.5
+    "a": 1, "b": 2}
+    }"""
+    assert parse_price_list(text) == [
+        ("gemini-4-argon-x", "0.25"),
+        ("gemini-4-carbon", "0.35"),
+        ("[按次]gemini-4-neon", "0.15"),
+        ("neon-b", "0.2"),
+        ("llama:7", ""),
+        ("gemini-3.5", ""),
+        ("a", "1"),
+        ("b", "2"),
+    ]
 
-    assert asyncio.run(list_models(Broken(), "b\n\na\nb")) == ["b", "a"]
+
+class _Provider:
+    def __init__(self, models):
+        self.models = models
+
+    async def get_models(self):
+        if self.models is None:
+            raise RuntimeError("offline")
+        return self.models
+
+
+def test_list_models_resolves_real_names():
+    provider = _Provider(["[满血]carbon", "[按次]carbon", "neon", "[按次]neon", "other"])
+    allowed = '"carbon": 0.35,\n"neon": 0.15,\n"default": 0.035'
+    models, prices, missing = asyncio.run(list_models(provider, allowed))
+    assert models == ["[按次]carbon", "neon"]
+    assert prices == {"[按次]carbon": "0.35", "neon": "0.15"}
+    assert missing == ["default"]
+    assert asyncio.run(list_models(provider)) == (provider.models, {}, [])
+
+
+@pytest.mark.parametrize("models", [None, ["other"]])
+def test_list_models_reports_failure(models):
     with pytest.raises(ModelListError):
-        asyncio.run(list_models(Broken()))
+        asyncio.run(list_models(_Provider(models), "carbon 1"))

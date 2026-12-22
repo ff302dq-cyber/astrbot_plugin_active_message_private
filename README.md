@@ -51,7 +51,7 @@
 
 ### 9. 每个人自己换主动消息模型
 - 用户发送 `amodel` 查看当前模型和清单，`amodel 序号或名字` 更换，`amodel default` 恢复
-- 后台的 `proactive_model_rules` 是同一份数据，两边都能改；`selectable_models` 可以限定用户能选哪些
+- 后台的 `proactive_model_rules` 是同一份数据，两边都能改；`selectable_models` 可以限定用户能选哪些并显示单价，留空则沿用话费小账本插件的那份
 - 只影响私聊里的主动消息和回复追发，群聊用默认模型
 
 ## 配置说明
