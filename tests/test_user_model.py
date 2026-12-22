@@ -116,18 +116,23 @@ class _Provider:
         return self.models
 
 
-def test_list_models_only_matches_exact_per_call_name():
+@pytest.mark.parametrize("prefix", ["", "[按次]"])
+def test_list_models_matches_per_call_or_plain_name(prefix):
     provider = _Provider(
-        ["carbon", "[build]carbon", "[按次]carbon-low", "[按次]carbon", "neon", "[build]neon", "[按次]neon-low"]
+        ["carbon", "[build]carbon", "[按次]carbon-low", "[按次]carbon"]
+        + ["neon", "[build]neon", "[按次]neon-low"]
+        + ["[build]argon", "argon-low", "[按次]argon-low"]
     )
-    allowed = '"carbon": 0.35,\n"neon": 0.15'
+    allowed = f"{prefix}carbon 0.35\n{prefix}neon 0.15\n{prefix}argon 0.15\n[build]carbon 1"
     models, prices, missing = asyncio.run(list_models(provider, allowed))
-    assert models == ["[按次]carbon"]
-    assert prices == {"[按次]carbon": "0.35"}
-    assert missing == ["neon"]
-    assert asyncio.run(list_models(provider, "[build]neon 1"))[0] == ["[build]neon"]
+    assert models == ["[按次]carbon", "neon"]
+    assert prices == {"[按次]carbon": "0.35", "neon": "0.15"}
+    assert missing == [f"{prefix}argon", "[build]carbon"]
+
+
+def test_list_models_without_allowed_returns_everything():
+    provider = _Provider(["a", "[build]a"])
     assert asyncio.run(list_models(provider)) == (provider.models, {}, [])
-    assert asyncio.run(list_models(_Provider(["a", "a-low"]), "a 1"))[0] == ["a"]
 
 
 @pytest.mark.parametrize("models", [None, ["other"]])

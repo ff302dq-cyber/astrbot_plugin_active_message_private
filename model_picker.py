@@ -57,11 +57,12 @@ async def _provider_models(provider):
 
 
 def _real_name(name, real):
-    """清单里的名字对应提供商的哪个模型，必须一字不差。
-    没带标签的名字只认 [按次] 那个；提供商完全没有 [按次] 模型时才按原名找"""
-    if not name.startswith("[") and any(m.startswith(PER_CALL_TAG) for m in real):
-        name = PER_CALL_TAG + name
-    return name if name in real else None
+    """清单里的名字对应提供商的哪个模型。清单里写不写 [按次] 都一样：
+    先找带 [按次] 的，没有再找不带标签的。其他标签和任何后缀都不认"""
+    bare = name.removeprefix(PER_CALL_TAG).strip()
+    if bare.startswith("["):
+        return None
+    return next((m for m in (PER_CALL_TAG + bare, bare) if m in real), None)
 
 
 async def list_models(provider, allowed=""):
